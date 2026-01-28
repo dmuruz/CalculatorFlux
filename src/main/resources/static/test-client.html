@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculator Test Client</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+        h1 {
+            color: #333;
+        }
+        .controls {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f5f5f5;
+            border: 1px solid #ddd;
+        }
+        .controls label {
+            display: inline-block;
+            margin-right: 10px;
+        }
+        .controls input, .controls button {
+            margin: 5px;
+            padding: 5px 10px;
+        }
+        .stats {
+            margin: 15px 0;
+            padding: 10px;
+            background: #ffffcc;
+            border: 1px solid #ddd;
+            display: none;
+        }
+        .stats.active {
+            display: block;
+        }
+        .output {
+            margin: 20px 0;
+            padding: 15px;
+            background: #f9f9f9;
+            border: 1px solid #ddd;
+            max-height: 500px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 14px;
+        }
+        .output-line {
+            padding: 2px 0;
+            border-bottom: 1px solid #eee;
+        }
+        .output-line.error {
+            color: red;
+            background: #ffeeee;
+        }
+        .status {
+            padding: 5px 10px;
+            border-radius: 3px;
+            font-weight: bold;
+        }
+        .status.idle {
+            background: #ddd;
+            color: #666;
+        }
+        .status.running {
+            background: #90ee90;
+            color: #006400;
+        }
+        .status.error {
+            background: #ffcccc;
+            color: #cc0000;
+        }
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body>
+<h1>Calculator Test Client</h1>
+
+<div class="controls">
+    <label>
+        Count: <input type="number" id="count" value="10" min="1" max="100000">
+    </label>
+    <label>
+        <input type="checkbox" id="ordered"> Ordered
+    </label>
+    <button id="startBtn">Start</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <span class="status idle" id="status">Idle</span>
+</div>
+
+<div class="stats" id="stats">
+    <strong>Lines:</strong> <span id="linesReceived">0</span> |
+    <strong>Time:</strong> <span id="duration">0s</span> |
+    <strong>Rate:</strong> <span id="throughput">0</span> lines/sec
+</div>
+
+<div class="output" id="output">
+    <div style="color: #666;">Waiting for calculation to start...</div>
+</div>
+
+<script>
+    let eventSource = null;
+    let linesReceived = 0;
+    let startTime = null;
+    let durationInterval = null;
+
+    const countInput = document.getElementById('count');
+    const orderedCheckbox = document.getElementById('ordered');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const output = document.getElementById('output');
+    const status = document.getElementById('status');
+    const stats = document.getElementById('stats');
+    const linesReceivedEl = document.getElementById('linesReceived');
+    const durationEl = document.getElementById('duration');
+    const throughputEl = document.getElementById('throughput');
+
+    startBtn.addEventListener('click', startCalculation);
+    stopBtn.addEventListener('click', stopCalculation);
+
+    function startCalculation() {
+        const count = countInput.value;
+        const ordered = orderedCheckbox.checked;
+        const url = `http://localhost:8080/api/calculate?count=${count}&ordered=${ordered}`;
+
+        output.innerHTML = '';
+        linesReceived = 0;
+        startTime = Date.now();
+        updateStats();
+
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+        setStatus('running');
+        stats.classList.add('active');
+
+        durationInterval = setInterval(updateDuration, 100);
+
+        eventSource = new EventSource(url);
+
+        eventSource.onmessage = function(event) {
+            const line = document.createElement('div');
+            line.className = 'output-line';
+
+            if (event.data.includes('error:')) {
+                line.className = 'output-line error';
+            }
+
+            line.textContent = event.data;
+            output.appendChild(line);
+            output.scrollTop = output.scrollHeight;
+
+            linesReceived++;
+            updateStats();
+        };
+
+        eventSource.onerror = function(error) {
+            console.error('EventSource error:', error);
+            stopCalculation();
+
+            if (linesReceived === 0) {
+                setStatus('error');
+                output.innerHTML = '<div class="output-line error">Connection error. Is the server running at http://localhost:8080?</div>';
+            }
+        };
+    }
+
+    function stopCalculation() {
+        if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+        }
+
+        if (durationInterval) {
+            clearInterval(durationInterval);
+            durationInterval = null;
+        }
+
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+        setStatus('idle');
+    }
+
+    function setStatus(state) {
+        status.className = `status ${state}`;
+        status.textContent = state.charAt(0).toUpperCase() + state.slice(1);
+    }
+
+    function updateStats() {
+        linesReceivedEl.textContent = linesReceived;
+        updateDuration();
+
+        const duration = (Date.now() - startTime) / 1000;
+        const throughput = duration > 0 ? (linesReceived / duration).toFixed(1) : 0;
+        throughputEl.textContent = throughput;
+    }
+
+    function updateDuration() {
+        if (startTime) {
+            const duration = ((Date.now() - startTime) / 1000).toFixed(1);
+            durationEl.textContent = duration + 's';
+        }
+    }
+</script>
+</body>
+</html>

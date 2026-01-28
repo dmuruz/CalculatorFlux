@@ -1,0 +1,19 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: reactive-calculator
+  codec:
+    max-in-memory-size: 10MB
+
+logging:
+  level:
+    muruz.calculator: DEBUG
+    org.springframework.web: INFO
+    reactor.netty: INFO
+
+calculator:
+  config-file: classpath:calculator-config.json
+  max-iterations: 100000
+  max-buffer-size: 1000
